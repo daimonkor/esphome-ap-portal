@@ -70,18 +70,20 @@ static uint32_t v4_of(const sockaddr_storage &a) {
   return 0;
 }
 
-// web_server_base keeps its handler list protected and the class is final. Forwarding a request
-// past captive_portal needs that list, so it is read through a member pointer obtained by explicit
-// template instantiation (allowed to name private members). Read-only, web server task only.
+// Forwarding a request past captive_portal needs the server's handler list, which is protected.
+// It is read through a member pointer obtained by explicit template instantiation (allowed to name
+// private members). Read-only, web server task only. The list of the ESP-IDF AsyncWebServer
+// (web_server_idf) is used: ESPHome 2026.12 removed WebServerBase::handlers_, and up to 2026.11 the
+// server held the same handlers (WebServerBase copied its list into it).
 namespace {
 struct HandlersTag {
-  using type = std::vector<AsyncWebHandler *> web_server_base::WebServerBase::*;
+  using type = std::vector<AsyncWebHandler *> web_server_idf::AsyncWebServer::*;
 };
 HandlersTag::type handlers_member(HandlersTag);
 template<typename Tag, typename Tag::type M> struct HandlersRobber {
   friend typename Tag::type handlers_member(Tag) { return M; }
 };
-template struct HandlersRobber<HandlersTag, &web_server_base::WebServerBase::handlers_>;
+template struct HandlersRobber<HandlersTag, &web_server_idf::AsyncWebServer::handlers_>;
 
 // keep_ap_on_connect: ESPHome switches its access point off on every router connection when it
 // "has" one (WiFiComponent::has_ap_, set by wifi: ap:). Clearing that private flag after Wi-Fi
@@ -1849,8 +1851,9 @@ void ApPortal::http_requests_tick_(uint32_t now) {
 void ApPortal::forward_(AsyncWebServerRequest *request) {
   auto *base = web_server_base::global_web_server_base;
   auto *cp = captive_portal::global_captive_portal;
-  if (base != nullptr) {
-    const auto &handlers = base->*handlers_member(HandlersTag{});
+  auto *server = base != nullptr ? base->get_server() : nullptr;
+  if (server != nullptr) {
+    const auto &handlers = server->*handlers_member(HandlersTag{});
     for (auto *h : handlers) {
       if (h == this || h == static_cast<AsyncWebHandler *>(cp))
         continue;
