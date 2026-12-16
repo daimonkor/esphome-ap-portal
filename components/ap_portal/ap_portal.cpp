@@ -12,6 +12,16 @@
 #include <esp_wifi.h>
 #include <lwip/sockets.h>
 #include "dhcpserver/dhcpserver.h"
+#include <esp_idf_version.h>
+
+// ESP-IDF 6 deprecated IP_EVENT_AP_STAIPASSIGNED (renamed, same event); the new name is not in older IDFs
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6, 0, 0)
+#define AP_PORTAL_IP_ASSIGNED IP_EVENT_ASSIGNED_IP_TO_CLIENT
+using ap_portal_ip_assigned_t = ip_event_assigned_ip_to_client_t;
+#else
+#define AP_PORTAL_IP_ASSIGNED IP_EVENT_AP_STAIPASSIGNED
+using ap_portal_ip_assigned_t = ip_event_ap_staipassigned_t;
+#endif
 
 #include "esphome/components/captive_portal/captive_portal.h"
 #include "esphome/components/wifi/scan_list.h"
@@ -361,9 +371,9 @@ void ApPortal::post_(const Event &ev) {
 }
 
 void ApPortal::on_ip_event_(void *arg, esp_event_base_t, int32_t id, void *data) {
-  if (id != IP_EVENT_AP_STAIPASSIGNED)
+  if (id != AP_PORTAL_IP_ASSIGNED)
     return;
-  auto *e = static_cast<ip_event_ap_staipassigned_t *>(data);
+  auto *e = static_cast<ap_portal_ip_assigned_t *>(data);
   Event ev{};
   ev.type = EV_IP;
   ev.ip = e->ip.addr;
@@ -420,7 +430,7 @@ void ApPortal::register_events_() {
                                                     nullptr);
   if (e == ESP_OK) {
     this->events_registered_ = true;
-    esp_err_t e2 = esp_event_handler_instance_register(IP_EVENT, IP_EVENT_AP_STAIPASSIGNED, &ApPortal::on_ip_event_,
+    esp_err_t e2 = esp_event_handler_instance_register(IP_EVENT, AP_PORTAL_IP_ASSIGNED, &ApPortal::on_ip_event_,
                                                         this, nullptr);
     if (e2 != ESP_OK)
       ESP_LOGW(TAG, "IP event handler: %s (client addresses not logged)", esp_err_to_name(e2));

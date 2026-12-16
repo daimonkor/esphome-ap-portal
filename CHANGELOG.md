@@ -2,6 +2,13 @@
 
 Versions stay 0.x until all three devices (motion sensor, HiveScale, Deye monitor) run on the library.
 
+## 0.2.1 — 2026-12-16
+
+### Fixed
+- Builds with ESPHome 2026.12 (ESP-IDF 6.1): requests passed on past captive_portal are found in the
+  web server's own handler list (`WebServerBase::handlers_` is gone). Same list on 2026.10–2026.11.
+- No ESP-IDF 6 deprecation warnings for the "client got an IP" event (`IP_EVENT_ASSIGNED_IP_TO_CLIENT`).
+
 ## 0.2.0 — 2026-11-20
 
 ### Removed
