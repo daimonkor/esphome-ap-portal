@@ -2,6 +2,13 @@
 
 Versions stay 0.x until all three devices (motion sensor, HiveScale, Deye monitor) run on the library.
 
+## 0.3.1 — 2026-12-23
+
+### Changed
+- Less flash. The uncompressed copies of `client.js` and `popup.js` (24 KB) are no longer in the firmware: the
+  compressed ones are always served. With `wifi_page: {enabled: false}` the built-in Wi-Fi page (22 KB) stays out
+  too. Measured on HiveScale (ESP32-C3, ESPHome 2026.12.0), where 0.3.0 did not fit the app partition.
+
 ## 0.3.0 — 2026-12-23
 
 ### Added

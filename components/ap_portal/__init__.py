@@ -152,7 +152,7 @@ def _own_path(value):
 
 
 def _builtin_js():
-    """CLIENT_JS and POPUP_JS as landing_page.h has them (the C++ copies stay as a fallback)."""
+    """CLIENT_JS and POPUP_JS as landing_page.h has them (the C++ copies are not linked)."""
     import re
     from pathlib import Path
 
@@ -660,6 +660,7 @@ async def to_code(config):
         later_button = wifi_ap_mode == "FALLBACK" and not config[CONF_KEEP_AP_ON_CONNECT]
     cg.add(var.set_later_button(later_button))  # the popup asks too, page or not
     if wifi_page[CONF_ENABLED]:
+        cg.add_define("USE_AP_PORTAL_WIFI_PAGE")  # without it the page's 22 KB stay out of the firmware
         cg.add(var.set_wifi_path(wifi_page[CONF_PATH]))
         cg.add(var.set_wifi_ap_password(wifi_page[CONF_AP_PASSWORD]))
         cg.add(var.set_ui_button(wifi_page["ui_button"]))

@@ -1529,6 +1529,7 @@ void ApPortal::HomeApi::handleRequest(AsyncWebServerRequest *request) {
 }
 
 void ApPortal::send_wifi_page_(AsyncWebServerRequest *request, const Classified &c) {
+#ifdef USE_AP_PORTAL_WIFI_PAGE
   std::string body = ap_portal_core::render(BUILTIN_WIFI, this->page_vars_(c));
   // send() is synchronous: the body can be sent from where it is, without the response's own copy
   auto *r = request->beginResponse(200, "text/html", reinterpret_cast<const uint8_t *>(body.data()), body.size());
@@ -1536,6 +1537,7 @@ void ApPortal::send_wifi_page_(AsyncWebServerRequest *request, const Classified 
   std::string cors_hold;
   this->cors_(request, r, cors_hold);
   request->send(r);
+#endif
 }
 
 // The web server task only records what was asked; loop() carries it out (http_requests_tick_).
@@ -1578,10 +1580,7 @@ void ApPortal::handle_api_(AsyncWebServerRequest *request, const Classified &c) 
       request->send(r);
       return;
     }
-    std::string js(CLIENT_JS);
-    if (popup)
-      js += POPUP_JS;  // one file: the client, then the popup
-    send_owned_(request, 200, "application/javascript", js, "no-cache");
+    this->send_api_error_(request, "not_found", 404);  // codegen always sets both scripts with the API on
     return;
   }
   if (!post) {
