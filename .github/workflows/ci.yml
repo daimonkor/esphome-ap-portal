@@ -10,9 +10,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Core tests
+      - name: Core and Arduino layer tests
         run: make -C tests/host
-      - name: Core tests (sanitizers)
+      - name: Core and Arduino layer tests (sanitizers)
         run: make -C tests/host asan
   js-tests:
     runs-on: ubuntu-latest

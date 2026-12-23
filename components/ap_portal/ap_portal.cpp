@@ -302,9 +302,9 @@ void ApPortal::loop() {
     // still report "connected" for a moment after Wi-Fi was restarted, while the radio already sits
     // on channel 1 (2026-11-18: remembered 1 with the router on 9). Without an association this
     // call fails and the remembered channel stays.
-    wifi_ap_record_t info{};
-    if (esp_wifi_sta_get_ap_info(&info) == ESP_OK && info.primary != 0)
-      this->ap_channel_ = info.primary;
+    const uint8_t c = ap_portal_core::router_channel();
+    if (c != 0)
+      this->ap_channel_ = c;
   }
   if (this->ap_fallback_) {
     const bool want = this->fallback_ap_.update(router, this->client_count(), now);
@@ -402,8 +402,10 @@ void ApPortal::on_wifi_event_(void *arg, esp_event_base_t, int32_t id, void *dat
       break;
     case WIFI_EVENT_STA_DISCONNECTED: {
       const uint8_t r = static_cast<wifi_event_sta_disconnected_t *>(data)->reason;
+      if (ap_portal_core::own_leave(r))
+        return;  // not an answer of the router: the last real one stays
       self->sta_reason_ = r;
-      if (self->switch_pending_ && r != 8) {  // 8: our own leave
+      if (self->switch_pending_) {
         const uint8_t n = self->sw_fails_.load();
         if (n < 6)
           self->sw_reasons_[n] = r;
@@ -755,7 +757,7 @@ void ApPortal::quiet_tick_(uint32_t now, bool router) {
   if (this->quiet_ours_) {
     if (router) {
       if (this->router_since_ == 0)
-        this->router_since_ = now ? now : 1;
+        this->router_since_ = ap_portal_core::mark(now);
       if (ap_portal_core::elapsed(now, this->router_since_, QUIET_END_ROUTER_MS)) {
         cp->end();
         this->quiet_ours_ = false;
@@ -789,23 +791,14 @@ void ApPortal::quiet_tick_(uint32_t now, bool router) {
 // channel keeps the clients' packets flowing. Restored for the periodic full search and as soon
 // as quiet mode ends.
 void ApPortal::lock_apply_(uint8_t channel) {
-  if (!this->country_saved_) {
-    if (esp_wifi_get_country(&this->country_orig_) != ESP_OK)
-      return;
-    this->country_saved_ = true;
-  }
-  wifi_country_t c = this->country_orig_;
-  c.schan = channel;
-  c.nchan = 1;
-  c.policy = WIFI_COUNTRY_POLICY_MANUAL;
-  const esp_err_t e = esp_wifi_set_country(&c);
+  const esp_err_t e = this->radio_.apply(channel);
   ESP_LOGD(TAG, "Radio locked to channel %u: %s", (unsigned) channel, esp_err_to_name(e));
 }
 
 void ApPortal::lock_release_() {
-  if (!this->country_saved_)
+  if (!this->radio_.used())
     return;
-  const esp_err_t e = esp_wifi_set_country(&this->country_orig_);
+  const esp_err_t e = this->radio_.release();
   ESP_LOGD(TAG, "Radio channel lock released: %s", esp_err_to_name(e));
 }
 
@@ -1035,7 +1028,7 @@ void ApPortal::away_tick_(bool router, uint32_t now) {
       return;
   }
   if (this->away_back_ms_ == 0)
-    this->away_back_ms_ = now ? now : 1;
+    this->away_back_ms_ = ap_portal_core::mark(now);
   if (!ap_portal_core::elapsed(now, this->away_back_ms_, 15000))
     return;  // the dashboard's log reconnects meanwhile
 #ifdef USE_API
@@ -1183,7 +1176,7 @@ void ApPortal::later_tick_(uint32_t now) {
     return;
   }
   if (this->later_idle_since_ == 0)
-    this->later_idle_since_ = now ? now : 1;
+    this->later_idle_since_ = ap_portal_core::mark(now);
   if (ap_portal_core::elapsed(now, this->later_idle_since_, LATER_IDLE_MS))
     this->later_apply_(now, "nobody on the access point");
 }
@@ -1969,7 +1962,7 @@ void ApPortal::refresh_lambda_vars_(uint32_t now) {
     return;
   if (this->lambda_refresh_ms_ != 0 && !ap_portal_core::elapsed(now, this->lambda_refresh_ms_, LAMBDA_REFRESH_MS))
     return;
-  this->lambda_refresh_ms_ = now ? now : 1;
+  this->lambda_refresh_ms_ = ap_portal_core::mark(now);
   ap_portal_core::Vars snap;
   snap.reserve(this->lambda_vars_.size());
   for (auto &kv : this->lambda_vars_)

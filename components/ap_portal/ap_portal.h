@@ -21,6 +21,7 @@
 #include "esphome/core/gpio.h"
 #include "esphome/core/preferences.h"
 #include "ap_portal_core.h"
+#include "ap_portal_radio.h"
 #ifdef USE_OTA_STATE_LISTENER
 #include "esphome/components/ota/ota_backend.h"
 #endif
@@ -114,7 +115,7 @@ class ApPortal : public Component, public AsyncWebHandler, public wifi::WiFiScan
   bool has_custom_password() const { return this->custom_password_; }
   // diagnostics (for tests and sensors)
   bool is_quiet() const { return this->quiet_ours_; }
-  uint8_t locked_channel() const { return this->lock_.locked() ? this->lock_.channel() : 0; }
+  uint8_t locked_channel() const { return this->radio_.held() ? this->lock_.channel() : 0; }
   uint32_t lock_widens() const { return this->lock_.widens(); }
   uint32_t ap_raises() const { return this->ap_raises_; }
   uint32_t quiet_starts() const { return this->quiet_starts_; }
@@ -221,8 +222,7 @@ class ApPortal : public Component, public AsyncWebHandler, public wifi::WiFiScan
   uint32_t boot_ms_{0};
   uint8_t ap_channel_{0};  // the router's last channel; the access point is raised on it
   ap_portal_core::ChannelLock lock_;
-  bool country_saved_{false};
-  wifi_country_t country_orig_{};
+  ap_portal_core::RadioLock radio_;
 
   bool active_{true};
   std::function<bool()> active_lambda_;

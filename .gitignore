@@ -1,7 +1,15 @@
 tests/host/test_core
 tests/host/test_core_asan
+tests/host/test_arduino
+tests/host/test_arduino_asan
+tests/host/test_sketch
+tests/host/test_sketch_asan
+tests/host/*.dSYM/
 .esphome/
 __pycache__/
 *.pyc
 .pytest_cache/
 node_modules/
+
+# what the Arduino IDE exports next to a sketch
+examples/*/build/

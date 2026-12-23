@@ -5,7 +5,7 @@
 > **Статус: 0.x.** Точка доступу, щадний режим, стартова сторінка, пошук мереж і пароль
 > працюють, перевірені на ESP32-S3 і стоять на двох реальних пристроях: датчик руху Move Sensor BLE
 > (ESP32-C3, esp-idf) і монітор батареї Deye (ESP32-C3, Arduino); наступні — ваги HiveScale.
-> Закріплюйте тег релізу (`@v0.2.1`) або коміт, якщо від пристрою щось залежить.
+> Закріплюйте тег релізу (`@v0.3.0`) або коміт, якщо від пристрою щось залежить.
 
 ESP32 тримає **власну точку доступу Wi-Fi одночасно з підключенням до роутера**. Телефон,
 що підключився до неї, отримує вікно **«Увійти в мережу»** і потрапляє на сторінку пристрою — є
@@ -45,7 +45,7 @@ web_server:
   local: true                   # сторінка працює без інтернету
 
 external_components:
-  - source: github://daimonkor/esphome-ap-portal@v0.2.1
+  - source: github://daimonkor/esphome-ap-portal@v0.3.0
     components: [ap_portal]
 
 ap_portal:
@@ -119,7 +119,8 @@ ap_portal:
 ### Сторінка Wi-Fi
 
 `/wifi` показує мережі навколо (фоновий пошук, поки роутер підключений), підключає пристрій до
-мережі роутера (зберігає ESPHome, переживає перезавантаження) і змінює пароль точки доступу. Її
+мережі роутера (зберігає ESPHome: переживає перезавантаження, але прошивка зі зміненим YAML знову
+почне з мережі з `wifi:`) і змінює пароль точки доступу. Її
 бачать лише клієнти точки доступу — ніколи домашня мережа; захист —
 пароль точки. Кнопка Wi-Fi на стартовій сторінці відкриває її попапом на місці.
 Її адреси — під `/ap_portal/`. Якщо у пристрою власна сторінка налаштувань Wi-Fi, вимкніть:
@@ -252,17 +253,71 @@ ap_mode: always_on`) перезавантажує знову і знову ве�
 | `mode: page` / `mode: gate`, `enter_path`, `enter_window`, `pass_paths`, `on_enter` (видалено в 0.2.0) | помилка |
 | ESPHome не 2026.11.x | попередження |
 
+## Звичайний Arduino, без ESPHome
+
+Те саме ядро працює і в скетчі Arduino (esp32 core 3.x): покладіть цей репозиторій у теку
+`libraries` і підключіть `ApPortal.h`. Сторінки, зберігання та виклики `WiFi.begin()` і
+`WiFi.softAP()` лишаються у скетчі, а `ApPortal` каже, коли їх робити.
+
+```cpp
+#include <ApPortal.h>
+
+ApPortal portal(30000, 60000, 15 * 60000);  // точка через 30 с без роутера, гасне через 60 с після
+                                            // останнього клієнта, перезавантаження через 15 хв без роутера (0 = ніколи)
+bool apOn = false, seen = false;
+
+void setup() {
+  portal.begin();                           // до першого WiFi.begin()
+  WiFi.begin(ssid, password);
+  portal.attempt();
+}
+
+void loop() {
+  seen |= WiFi.isConnected();               // перезавантаження лише заради роутера, який уже був: одне за обрив
+  const ApPortal::Todo t = portal.loop(WiFi.isConnected(), apOn ? WiFi.softAPgetStationNum() : 0, seen);
+  if (t.ap != apOn) {
+    apOn = t.ap;
+    apOn ? startAp(portal.channel()) : stopAp();  // ваші: WiFi.softAP(), WiFi.softAPdisconnect(true)
+  }
+  if (t.connect) WiFi.begin(ssid, password);
+  if (t.reboot) ESP.restart();
+}
+```
+
+- `t.ap`, `t.connect`, `t.reboot` — що зробити зараз. Без роутера спроба йде раз на 15 с по всіх каналах.
+  Поки до точки підключений телефон, радіо лишається на каналі точки (щадний режим), і раз на 3 хвилини
+  пошук іде по всіх каналах. Для цього потрібен канал роутера: режим працює після першого підключення з
+  моменту запуску, а канали 12 і 13 не входять у налаштування країни, з яким драйвер стартує. Без нього,
+  поки до точки підключений телефон, спроба йде раз на 2 хвилини.
+- `portal.error()` — чому роутер не прийняв пристрій: `wrong_password`, `not_found`, `failed`.
+- Інша мережа з вашої сторінки: `portal.switching(true)`, `WiFi.disconnect()`, `WiFi.begin(...)` з новою
+  мережею, `portal.attempt()`. Доки зміна не закінчена, `t.connect` теж означає нову мережу; після перших
+  відмов спроба одразу повторюється. `portal.switched()`: нова мережа прийняла пристрій. `portal.hopeless()`: три
+  однакові ясні відмови, час повернутися до попередньої мережі. Може не настати ні те, ні те (мережа не
+  видає адресу, сигнал слабкий), тому повертайтеся й за власним часом: камера чекає 45 с. У будь-якому
+  разі закінчіть викликом `portal.switching(false)`; для повернення потрібні ще `WiFi.disconnect()`,
+  `WiFi.begin(...)` з попередньою мережею і `portal.attempt()`.
+- Мережу зберігайте самі, наприклад у `Preferences`. Коли роутер зникає вперше, бібліотека переводить
+  налаштування драйвера з флеш-пам'яті в оперативну: блокування каналу у флеші пережило б перезавантаження.
+- Пошук мереж: `portal.scanning(true)`, без роутера ще `WiFi.disconnect()` (поки йде спроба, драйвер
+  шукати відмовляється), потім `WiFi.scanNetworks(true)`, а коли пошук закінчився, `portal.scanning(false)`.
+
+Увесь скетч, разом із вікном «Увійти в мережу»:
+[`examples/ArduinoAccessPoint`](examples/ArduinoAccessPoint/ArduinoAccessPoint.ino). Працює на
+камері (ESP32-S3).
+
 ## Приклади
 
 - [`examples/hello_world.yaml`](examples/hello_world.yaml) — мінімальна конфігурація
 - [`examples/motion_sensor.yaml`](examples/motion_sensor.yaml) — точка доступу лише в сервісному режимі, пароль зі сторінки
 - [`examples/hivescale.yaml`](examples/hivescale.yaml) — ваги для вулика на пасіці, роутера зазвичай немає
 - [`examples/deye.yaml`](examples/deye.yaml) — монітор батареї, Arduino, має працювати під час відключення світла
+- [`examples/ArduinoAccessPoint`](examples/ArduinoAccessPoint/ArduinoAccessPoint.ino) — звичайний скетч Arduino, без ESPHome
 
 ## Розробка
 
 ```sh
-make -C tests/host                          # логіка ядра на комп'ютері
+make -C tests/host                          # логіка ядра і шар для Arduino на комп'ютері
 pip install "esphome==2026.11.0" pytest
 python3 -m pytest tests/config              # приклади та кожна перевірка під час збірки
 ```

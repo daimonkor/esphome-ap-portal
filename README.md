@@ -5,7 +5,7 @@
 > **Status: 0.x.** The access point, quiet mode, landing page, scan and password work and are
 > tested on an ESP32-S3 and run on two real devices: the Move Sensor BLE motion sensor (ESP32-C3,
 > esp-idf) and the Deye battery monitor (ESP32-C3, Arduino); HiveScale is next. Pin a release tag
-> (`@v0.2.1`) or a commit if you depend on it.
+> (`@v0.3.0`) or a commit if you depend on it.
 
 Your ESP32 keeps **its own Wi-Fi access point next to the router connection**. A phone that joins
 it gets the **"Sign in to network"** window and lands on your device page — with or without a
@@ -44,7 +44,7 @@ web_server:
   local: true                   # the page works without internet
 
 external_components:
-  - source: github://daimonkor/esphome-ap-portal@v0.2.1
+  - source: github://daimonkor/esphome-ap-portal@v0.3.0
     components: [ap_portal]
 
 ap_portal:
@@ -117,11 +117,11 @@ From lambdas: `id(portal).is_active()`, `client_count()`, `ap_ip()`, `ssid()`, `
 ### The Wi-Fi page
 
 `/wifi` lists the networks around (a background scan while the router is connected), connects the
-device to a router network (saved by ESPHome, kept across reboots) and changes the access point
-password. Only clients of the access point get it — never the home network; the access point password is
-the protection. The landing page's Wi-Fi button opens it
-as a popup in place. Its endpoints live under `/ap_portal/`. Turn it off with `wifi_page: {enabled:
-false}` when the device has its own Wi-Fi settings page.
+device to a router network (saved by ESPHome: it survives a reboot, but a firmware built from a changed
+YAML starts with the network of `wifi:` again) and changes the access point password. Only clients of
+the access point get it — never the home network; the access point password is the protection. The
+landing page's Wi-Fi button opens it as a popup in place. Its endpoints live under `/ap_portal/`. Turn it
+off with `wifi_page: {enabled: false}` when the device has its own Wi-Fi settings page.
 
 ### API for your own site
 
@@ -274,17 +274,72 @@ through `ap_portal`: the device's pages work as usual, ESPHome's Wi-Fi form is n
 | `mode: page` / `mode: gate`, `enter_path`, `enter_window`, `pass_paths`, `on_enter` (removed in 0.2.0) | error |
 | ESPHome other than 2026.11.x | warning |
 
+## Plain Arduino, without ESPHome
+
+The same core also works in an Arduino sketch (esp32 core 3.x): put this repository into the Arduino
+`libraries` folder and include `ApPortal.h`. The sketch keeps its own pages and storage and makes its
+own calls to `WiFi.begin()` and `WiFi.softAP()`; `ApPortal` tells it when.
+
+```cpp
+#include <ApPortal.h>
+
+ApPortal portal(30000, 60000, 15 * 60000);  // access point 30 s after the router is gone, off 60 s after
+                                            // the last client, restart after 15 min without the router (0 = never)
+bool apOn = false, seen = false;
+
+void setup() {
+  portal.begin();                           // before the first WiFi.begin()
+  WiFi.begin(ssid, password);
+  portal.attempt();
+}
+
+void loop() {
+  seen |= WiFi.isConnected();               // restart only for a router it has been on: one restart per outage
+  const ApPortal::Todo t = portal.loop(WiFi.isConnected(), apOn ? WiFi.softAPgetStationNum() : 0, seen);
+  if (t.ap != apOn) {
+    apOn = t.ap;
+    apOn ? startAp(portal.channel()) : stopAp();  // yours: WiFi.softAP(), WiFi.softAPdisconnect(true)
+  }
+  if (t.connect) WiFi.begin(ssid, password);
+  if (t.reboot) ESP.restart();
+}
+```
+
+- `t.ap`, `t.connect`, `t.reboot` — what to do now. Without the router there is an attempt every 15 s, on
+  all channels. While a phone is on the access point the radio stays on the access point's channel (quiet
+  mode), with a full search every 3 minutes. This needs the router's channel, so it starts working after
+  the first connection since the start, and a router on channel 12 or 13 is outside the driver's default
+  country setting. Without it there is one attempt every 2 minutes while a phone is on the access point.
+- `portal.error()` — why the router did not take the device: `wrong_password`, `not_found`, `failed`.
+- Another network from your page: `portal.switching(true)`, `WiFi.disconnect()`, `WiFi.begin(...)` with
+  the new network, `portal.attempt()`. Until the switch is over `t.connect` means the new network too;
+  the first refusals are followed by the next attempt at once. `portal.switched()`: the new network has taken the device.
+  `portal.hopeless()`: three equal clear answers, go back to the old one. Neither may ever come (the
+  network gives no address, the signal is weak), so go back after a time of your own as well, the camera
+  waits 45 s. Every way out ends with `portal.switching(false)`; the way back also needs `WiFi.disconnect()`,
+  `WiFi.begin(...)` with the old network and `portal.attempt()`.
+- Store the network yourself, for example with `Preferences`. In the first outage the library moves the
+  driver's settings from flash to RAM: a channel lock in flash would survive a restart.
+- A search for networks: `portal.scanning(true)`, without the router also `WiFi.disconnect()` (the driver
+  refuses a search while an attempt is running), then `WiFi.scanNetworks(true)`, and `portal.scanning(false)`
+  when it is over.
+
+The whole sketch, with the "Sign in to network" window:
+[`examples/ArduinoAccessPoint`](examples/ArduinoAccessPoint/ArduinoAccessPoint.ino). Runs on a camera
+(ESP32-S3).
+
 ## Examples
 
 - [`examples/hello_world.yaml`](examples/hello_world.yaml) — the smallest config
 - [`examples/motion_sensor.yaml`](examples/motion_sensor.yaml) — access point only in service mode, password from the page
 - [`examples/hivescale.yaml`](examples/hivescale.yaml) — beehive scale at the apiary, usually no router
 - [`examples/deye.yaml`](examples/deye.yaml) — battery monitor, Arduino, must work during power outages
+- [`examples/ArduinoAccessPoint`](examples/ArduinoAccessPoint/ArduinoAccessPoint.ino) — a plain Arduino sketch, without ESPHome
 
 ## Development
 
 ```sh
-make -C tests/host                          # core logic on your computer
+make -C tests/host                          # core logic and the Arduino layer on your computer
 pip install "esphome==2026.11.0" pytest
 python3 -m pytest tests/config              # examples + every build check
 ```

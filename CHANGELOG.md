@@ -2,6 +2,32 @@
 
 Versions stay 0.x until all three devices (motion sensor, HiveScale, Deye monitor) run on the library.
 
+## 0.3.0 — 2026-12-23
+
+### Added
+- Plain Arduino sketches (esp32 core 3.x), without ESPHome: `src/ApPortal.h`, a thin layer over the same
+  core, installed as an Arduino library. It says when to raise and drop the access point, when to try the
+  router and when to restart, keeps the radio on the access point's channel meanwhile, and names the reason
+  when the router does not take the device. Example: `examples/ArduinoAccessPoint`.
+- Core: `FallbackAp::raise()`, for an access point that something else has raised.
+- Host tests of the Arduino layer with a pretend radio and clock (`tests/host/test_arduino.cpp`), and of the
+  whole sketch with a pretend Wi-Fi driver and routers around it (`tests/host/test_sketch.cpp`).
+
+### Fixed
+- ESP-IDF 5.5 reports the device's own disconnect in the middle of an attempt with a new number (36 instead
+  of 8). It counted as an answer of the router: a network that is not there was never recognised after a
+  switch from the page, and the device waited the whole timeout. Found on a camera (ESP32-S3).
+- A network that is there, but locked while no password was given (reason 210), is now `wrong_password` and no
+  longer `not_found`. Measured on the same camera. A router with an encryption older than the device accepts
+  (211) is `failed` for the same reason: it is not missing.
+- No answer to the login (reason 2, a weak signal) is now `failed` and no longer `wrong_password`: a switch to a
+  distant router with the right password is not given up after three of them.
+- The channel lock is shown only while the driver has accepted it: a router on channel 12 or 13 is outside the
+  default country setting, and there the driver refuses the lock.
+
+### Changed
+- The radio calls of quiet mode moved from `ap_portal.cpp` to `ap_portal_radio.h`, so both use the same code.
+
 ## 0.2.1 — 2026-12-16
 
 ### Fixed

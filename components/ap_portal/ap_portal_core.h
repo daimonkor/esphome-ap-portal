@@ -26,6 +26,9 @@ namespace ap_portal_core {
 inline bool elapsed(uint32_t now, uint32_t since, uint32_t ms) { return (uint32_t) (now - since) >= ms; }
 // "now has reached until" for a deadline stored as an absolute time.
 inline bool reached(uint32_t now, uint32_t until) { return (int32_t) (now - until) >= 0; }
+// A time to remember where 0 means "none". In the one millisecond in which the clock is 0 (every 49.7 days) it is
+// taken one earlier; one later would count as 49.7 days ago.
+inline uint32_t mark(uint32_t now) { return now != 0 ? now : UINT32_MAX; }
 
 // ───────────────────────────── routing ─────────────────────────────
 enum class Route : uint8_t {
@@ -443,24 +446,27 @@ class HoldDetector {
 
 // ───────────────────────────── router connection errors ─────────────────────────────
 // The reason of the last WIFI_EVENT_STA_DISCONNECTED, for the Wi-Fi page: why the new router
-// network does not take. Our own leave (8, when the device switches networks) is no error.
+// network does not take. Our own leave is no error and no answer of the router: 8 (ASSOC_LEAVE) when
+// the device was connected, 36 (STA_LEAVING, seen with ESP-IDF 5.5) in the middle of an attempt.
+inline bool own_leave(uint8_t reason) { return reason == 8 || reason == 36; }
+
 inline const char *sta_error_kind(uint8_t reason) {
   switch (reason) {
     case 0:
-    case 8:  // ASSOC_LEAVE: we left
+    case 8:   // ASSOC_LEAVE: we left
+    case 36:  // STA_LEAVING: we left
       return "";
-    case 2:    // AUTH_EXPIRE
     case 14:   // MIC_FAILURE
     case 15:   // 4WAY_HANDSHAKE_TIMEOUT
     case 202:  // AUTH_FAIL
     case 204:  // HANDSHAKE_TIMEOUT
+    case 210:  // NO_AP_FOUND_W_COMPATIBLE_SECURITY: it is there, but locked and we have no password, or the other way round
       return "wrong_password";
     case 201:  // NO_AP_FOUND
-    case 210:  // NO_AP_FOUND_W_COMPATIBLE_SECURITY
-    case 211:  // NO_AP_FOUND_IN_AUTHMODE_THRESHOLD
     case 212:  // NO_AP_FOUND_IN_RSSI_THRESHOLD
       return "not_found";
-    default:
+    default:  // also 2, AUTH_EXPIRE: a weak signal, or a wrong password at some old routers, and
+              // 211, NO_AP_FOUND_IN_AUTHMODE_THRESHOLD: it is there, with an encryption older than we accept
       return "failed";
   }
 }
@@ -517,7 +523,7 @@ class RebootTimer {
       return false;
     }
     if (this->since_ == 0)
-      this->since_ = now ? now : 1;
+      this->since_ = mark(now);
     return elapsed(now, this->since_, this->timeout_);
   }
   bool running() const { return this->since_ != 0; }
@@ -538,7 +544,7 @@ class FallbackAp {
     if (!router) {
       this->idle_since_ = 0;
       if (this->no_router_since_ == 0)
-        this->no_router_since_ = now ? now : 1;
+        this->no_router_since_ = mark(now);
       if (!this->on_ && elapsed(now, this->no_router_since_, this->after_))
         this->on_ = true;
       return this->on_;
@@ -551,7 +557,7 @@ class FallbackAp {
       return true;
     }
     if (this->idle_since_ == 0)
-      this->idle_since_ = now ? now : 1;
+      this->idle_since_ = mark(now);
     if (elapsed(now, this->idle_since_, this->idle_)) {
       this->on_ = false;
       this->idle_since_ = 0;
@@ -559,6 +565,12 @@ class FallbackAp {
     return this->on_;
   }
   bool on() const { return this->on_; }
+  // Raised by something else (no router network at all, a button): it goes away by the same rule.
+  // Somebody has just asked for it, so the time without a client starts anew.
+  void raise() {
+    this->on_ = true;
+    this->idle_since_ = 0;
+  }
 
  protected:
   uint32_t after_, idle_;

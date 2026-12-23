@@ -299,10 +299,17 @@ static void test_wrap() {
 static void test_sta_errors() {
   CHECK(std::string(sta_error_kind(0)).empty());
   CHECK(std::string(sta_error_kind(8)).empty());
+  CHECK(std::string(sta_error_kind(36)).empty());  // ESP-IDF 5.5: our own goodbye in the middle of an attempt
+  CHECK(ap_portal_core::own_leave(8) && ap_portal_core::own_leave(36) && !ap_portal_core::own_leave(201) && !ap_portal_core::own_leave(0));
   CHECK(std::string(sta_error_kind(15)) == "wrong_password");
   CHECK(std::string(sta_error_kind(204)) == "wrong_password");
   CHECK(std::string(sta_error_kind(201)) == "not_found");
   CHECK(std::string(sta_error_kind(205)) == "failed");
+  CHECK(std::string(sta_error_kind(2)) == "failed");  // no answer to the login: a weak signal
+  // the network is there, but locked while there is no password for it, or open while there is one
+  CHECK(std::string(sta_error_kind(210)) == "wrong_password");
+  CHECK(std::string(sta_error_kind(211)) == "failed");  // a router with WEP or WPA only: neither missing nor a wrong password
+  CHECK(std::string(sta_error_kind(212)) == "not_found");  // too weak
 }
 
 static void test_reboot_timer() {
@@ -331,6 +338,11 @@ static void test_reboot_timer() {
   RebootTimer w(120000);                  // millis() wrap
   CHECK(!w.update(false, 0, 0xFFFFF000u));
   CHECK(w.update(false, 0, 120000));
+  RebootTimer z(120000);                  // the router is lost in the one millisecond in which the clock is 0
+  CHECK(!z.update(false, 0, 0));
+  CHECK(z.running());
+  CHECK(!z.update(false, 0, 119000));
+  CHECK(z.update(false, 0, 120000));
 }
 
 static void test_switch_hopeless() {
@@ -370,6 +382,30 @@ static void test_fallback_ap() {
   CHECK(f.update(false, 0, 320000));    // ...gone again before idle ran out: stays up
   CHECK(f.update(true, 0, 330000));
   CHECK(!f.update(true, 0, 390000));    // idle counted from the return
+  f.raise();                            // by hand: up at once, down by the same rule
+  CHECK(f.on() && f.update(false, 1, 400000));
+  CHECK(f.update(true, 0, 410000));
+  f.raise();                            // asked for again: the 60 s start anew
+  CHECK(f.update(true, 0, 465000));
+  CHECK(f.update(true, 0, 524000));
+  CHECK(!f.update(true, 0, 525000));
+  FallbackAp g(30000, 60000);
+  g.raise();
+  CHECK(g.update(true, 0, 1000));
+  CHECK(g.update(true, 1, 50000));      // a phone joins in the last minute...
+  CHECK(g.update(true, 0, 100000));     // ...and loses the connection for a moment: 60 s from now
+  CHECK(g.update(true, 0, 159999));
+  CHECK(g.update(false, 0, 159999));    // the router is gone for a moment
+  CHECK(g.update(true, 0, 170000));
+  CHECK(g.update(true, 0, 229999));     // the 60 s count from its return
+  CHECK(!g.update(true, 0, 230000));
+  FallbackAp z(30000, 60000);           // the clock is 0 for one millisecond every 49.7 days
+  CHECK(!z.update(false, 0, 0));
+  CHECK(!z.update(false, 0, 29000));
+  CHECK(z.update(false, 0, 30000));
+  CHECK(z.update(true, 0, 0));
+  CHECK(z.update(true, 0, 59000));
+  CHECK(!z.update(true, 0, 60000));
 }
 
 
