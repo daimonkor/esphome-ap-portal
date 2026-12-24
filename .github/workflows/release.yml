@@ -1,0 +1,40 @@
+# Every version gets its page under "Releases": the text is the part of CHANGELOG.md for that version.
+# A version that has a page already is left alone, so a page can still be made or changed by hand
+name: Release pages
+on:
+  push:
+    tags: ["v*"]
+    branches: [main]
+    paths: [".github/workflows/release.yml"]      # does not count for tags
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: release-pages                        # two versions at once: one after the other
+jobs:
+  pages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - shell: bash
+        run: |
+          gh api --paginate "repos/$GH_REPO/tags" --jq '.[].name' | grep -xE 'v[0-9]+\.[0-9]+\.[0-9]+' | sort -V > tags.txt
+          gh api --paginate "repos/$GH_REPO/releases" --jq '.[].tag_name' > pages.txt
+          for tag in $(grep -vxFf pages.txt tags.txt); do
+            gh api "repos/$GH_REPO/contents/CHANGELOG.md?ref=$tag" -H 'Accept: application/vnd.github.raw+json' > changes.md
+            # A page breaks a line wherever the file does, so the wrapped lines of an item are put together again.
+            # Code, tables and quotes stay as they are
+            awk -v version="${tag#v}" '
+              /^## [0-9]/ { on = $2 == version; next }
+              !on { next }
+              !NF { if (sep) sep = sep "\n"; glue = 0; next }
+              { fence = /^ *([-*+] +)?```/ && !/```.*```/ }
+              glue && !code && !fence && /^ / && !/^ *([|>]|([-*+]|[0-9]+[.)]) )/ { sub(/^ +/, " "); printf "%s", $0; next }
+              { printf "%s%s", sep, $0; sep = "\n"; glue = !fence; if (fence) code = !code }
+              END { print "" }' changes.md > text.md
+            printf '\nPin: `github://%s@%s`\n' "$GH_REPO" "$tag" >> text.md
+            [ "$tag" = "$(tail -n 1 tags.txt)" ] && latest=true || latest=false
+            gh release create "$tag" --verify-tag --title "$tag" --notes-file text.md --latest=$latest
+          done
