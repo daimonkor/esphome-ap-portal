@@ -166,18 +166,19 @@ static void test_quiet() {
       ChannelLock l;
       for (uint32_t t = 0; t < 120000; t += 100) {
         const bool nobody = t < client_at;
-        const bool searching = nobody && !elapsed(t, 0, QUIET_LOST_GRACE_MS);
+        const bool searching = nobody && !elapsed(t, 0, LOCK_LOST_GRACE_MS);
         const bool quiet = lock_allowed({false, false, t >= 10000, false, searching});
         if (l.update(quiet, 11, t, nobody) == ChannelLock::Action::LOCK)
           return t;
       }
       return uint32_t{0};
     };
-    CHECK(first_lock(UINT32_MAX) == QUIET_LOST_GRACE_MS);
+    CHECK(first_lock(UINT32_MAX) == LOCK_LOST_GRACE_MS);
     CHECK(first_lock(20000) == 20000);  // a phone joined: its channel is held at once
     CHECK(first_lock(0) == 10000);
   }
   CHECK(lock_allowed({true, true, true, false, false}));    // our quiet mode ends a little after the router is back
+  CHECK(lock_allowed({true, false, true, false, true}));    // our own quiet mode locks after 45 s, as before
   CHECK(!lock_allowed({false, true, true, false, false}));  // router connected
   CHECK(!lock_allowed({false, false, true, true, false}));  // switching to another network
   CHECK(lock_wanted(true, 9));

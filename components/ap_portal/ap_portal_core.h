@@ -197,6 +197,9 @@ constexpr uint32_t QUIET_BOOT_GRACE_MS = 30000;  // after boot ESPHome gets this
 // The same after the router is lost, while nobody is on the access point: ESPHome's normal search finds a router
 // that moved to another channel in seconds; the lock to the old channel hid it for 3 minutes (2026-12-31, 11 -> 5).
 constexpr uint32_t QUIET_LOST_GRACE_MS = 45000;
+// With a portal of ESPHome's own (always_on, 10 s after the loss) it waits 30 s between tries: the second try
+// starts 40-50 s after the loss, and the lock must not cut it off.
+constexpr uint32_t LOCK_LOST_GRACE_MS = 75000;
 
 struct QuietInput {
   bool router_connected{false};
@@ -221,10 +224,10 @@ struct LockInput {
   bool router_connected{false};
   bool portal_active{false};  // ours, or one ESPHome started itself (always_on: 10 s after the router is lost)
   bool switching{false};      // to another router network, which may be on another channel
-  bool searching{false};      // as in QuietInput: the search on all channels must not be cut short by the lock
+  bool searching{false};      // lost less than LOCK_LOST_GRACE_MS ago and nobody is on the access point
 };
 inline bool lock_allowed(const LockInput &in) {
-  return (in.quiet_ours || !in.router_connected) && in.portal_active && !in.switching && !in.searching;
+  return (in.quiet_ours || (!in.router_connected && !in.searching)) && in.portal_active && !in.switching;
 }
 
 class ChannelLock {
