@@ -2,15 +2,19 @@
 
 Versions stay 0.x until all three devices (motion sensor, HiveScale, Deye monitor) run on the library.
 
-## Unreleased
+## 0.3.3 — 2026-12-31
 
 ### Fixed
 - With `wifi: ap: ap_mode: always_on` a router that moved to another channel stayed lost for minutes: ESPHome opens its
   own portal there 10 s after the loss, and the radio was locked to the old channel. The channel is now held only while
-  someone is on the access point; with nobody there every try of ESPHome covers all channels.
-- With a portal active ESPHome scans only once and then tries the network blindly, and those tries do not find a router
-  on another channel while the access point is up. Without a router every try is now a real scan, unless someone is on
-  the access point (then only in the search window every 3 minutes).
+  someone is on the access point.
+- With a portal active ESPHome scans only once and then tries the network blindly. Without a router every try is now a
+  real scan (every 36 s), unless someone is on the access point (then only in the search window every 3 minutes).
+
+Measured on an ESP32-C3 with `always_on`: after minutes without the router it was back within 36 s of the router's move
+to channel 6; a move from 6 to 5 took 1 s, without the portal. With the router on channels 8 and 11 this board did not
+come back at all: it saw the router only in some scans, and joining failed although the signal was strong. Other boards
+work there; the cause is not known.
 
 ## 0.3.2 — 2026-12-31
 

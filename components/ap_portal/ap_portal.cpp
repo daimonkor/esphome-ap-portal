@@ -107,10 +107,9 @@ template<typename Tag, typename Tag::type M> struct HasApRobber {
 };
 template struct HasApRobber<HasApTag, &wifi::WiFiComponent::has_ap_>;
 
-// While a portal is active ESPHome scans once and then only tries the network blindly. With the access point up
-// those tries do not find a router on another channel, although they last as long as a search of all channels
-// ("not found" for as long as the router was on 8 or 11, found at once on the old channel 5; 2026-12-31, ESP32-C3,
-// IDF 6.1.1). A real scan finds it. Clearing this private flag makes the next try a scan. Same trick.
+// While a portal is active ESPHome scans once and then only tries the network blindly. A real scan on every try
+// gives it the router's channel and BSSID: back within 36 s of a move to another channel (2026-12-31, ESP32-C3,
+// IDF 6.1.1). Clearing this private flag makes the next try a scan. Same trick.
 struct ScanDoneTag {
   using type = bool wifi::WiFiComponent::*;
 };

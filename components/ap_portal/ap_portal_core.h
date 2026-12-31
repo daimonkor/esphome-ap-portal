@@ -188,8 +188,7 @@ inline size_t dns_answer(const uint8_t *q, size_t n, uint8_t *out, size_t cap, u
 // restarts. Its blind connect attempts still probe every channel, so on top the radio is locked
 // to the access point's channel, with a full search window now and then in case the router came
 // back on another channel (measured: 0.3 % loss). Stage 1 of the plan, 2026-11-18.
-// Only with a client there: with nobody to disturb the lock can only hide the router (2026-12-31: with always_on
-// not found within 8 minutes, although every 40 s of the lock were followed by 40 s without it).
+// Only with a client there: with nobody to disturb the lock can only hide the router.
 constexpr uint32_t LOCK_WIDEN_EVERY_MS = 180000;  // full search every 3 min ...
 constexpr uint32_t LOCK_WIDEN_FOR_MS = 20000;     // ... lasting 20 s
 
