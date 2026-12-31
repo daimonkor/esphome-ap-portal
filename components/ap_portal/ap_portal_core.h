@@ -189,21 +189,27 @@ inline size_t dns_answer(const uint8_t *q, size_t n, uint8_t *out, size_t cap, u
 // to the access point's channel, with a full search window now and then in case the router came
 // back on another channel (measured: 0.3 % loss). Stage 1 of the plan, 2026-11-18.
 constexpr uint32_t LOCK_WIDEN_EVERY_MS = 180000;  // full search every 3 min ...
-constexpr uint32_t LOCK_WIDEN_FOR_MS = 20000;     // ... lasting 20 s
+constexpr uint32_t LOCK_WIDEN_IDLE_MS = 40000;    // ... every 40 s while nobody is on the access point: nobody to disturb
+constexpr uint32_t LOCK_WIDEN_FOR_MS = 20000;     // ... lasting 20 s; with nobody there twice as long, see below
+constexpr uint32_t LOCK_WIDEN_FOR_IDLE_MS = 40000;  // ESPHome tries every 30 s here: the window must hold a whole try
 
 constexpr uint32_t QUIET_BOOT_GRACE_MS = 30000;  // after boot ESPHome gets this long to find the router
+// The same after the router is lost, while nobody is on the access point: ESPHome's normal search finds a router
+// that moved to another channel in seconds; the lock to the old channel hid it for 3 minutes (2026-12-31, 11 -> 5).
+constexpr uint32_t QUIET_LOST_GRACE_MS = 45000;
 
 struct QuietInput {
   bool router_connected{false};
   bool ap_up{false};
   bool settled{false};  // the router was connected once since boot, or the boot grace is over
+  bool searching{false};  // the router was lost a moment ago and nobody is on the access point
 };
 
 // Quiet mode is wanted whenever the access point is up and there is no router — with or without
 // clients. Waiting for a client does not work: without quiet mode the radio is mostly on other
 // channels, the access point barely beacons and nobody can join (seen 2026-11-18 on the S3).
 // Right after boot ESPHome's normal search runs first, so the router is found in seconds.
-inline bool quiet_wanted(const QuietInput &in) { return in.ap_up && in.settled && !in.router_connected; }
+inline bool quiet_wanted(const QuietInput &in) { return in.ap_up && in.settled && !in.router_connected && !in.searching; }
 
 // The radio is locked only to a known router channel. Before the router was ever connected the
 // channel is unknown; a lock to a guess (channel 1) hid the router for minutes (2026-11-18), so
@@ -215,7 +221,7 @@ class ChannelLock {
   enum class Action : uint8_t { NONE, LOCK, RELEASE };
 
   // Call every loop. `quiet` = quiet mode is active; `channel` = the radio's current channel.
-  Action update(bool quiet, uint8_t channel, uint32_t now) {
+  Action update(bool quiet, uint8_t channel, uint32_t now, bool idle = false) {
     if (!quiet) {
       this->armed_ = false;
       if (this->locked_) {
@@ -233,13 +239,13 @@ class ChannelLock {
       this->locked_ = true;
       return Action::LOCK;
     }
-    if (this->locked_ && elapsed(now, this->since_, LOCK_WIDEN_EVERY_MS)) {
+    if (this->locked_ && elapsed(now, this->since_, idle ? LOCK_WIDEN_IDLE_MS : LOCK_WIDEN_EVERY_MS)) {
       this->locked_ = false;
       this->since_ = now;
       this->widens_++;
       return Action::RELEASE;
     }
-    if (!this->locked_ && elapsed(now, this->since_, LOCK_WIDEN_FOR_MS)) {
+    if (!this->locked_ && elapsed(now, this->since_, idle ? LOCK_WIDEN_FOR_IDLE_MS : LOCK_WIDEN_FOR_MS)) {
       this->locked_ = true;
       this->since_ = now;
       return Action::LOCK;

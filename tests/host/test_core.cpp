@@ -149,6 +149,18 @@ static void test_quiet() {
   CHECK(!quiet_wanted({true, true, true}));    // router connected
   CHECK(!quiet_wanted({false, false, true}));  // access point down
   CHECK(!quiet_wanted({false, true, false}));  // just booted, ESPHome still searching
+  CHECK(!quiet_wanted({false, true, true, true}));  // just lost, nobody here: ESPHome searches all channels
+  {  // nobody on the access point: the full search comes sooner and lasts longer
+    ChannelLock l;
+    CHECK(l.update(true, 11, 5, true) == ChannelLock::Action::LOCK);
+    CHECK(l.update(true, 11, 5 + LOCK_WIDEN_IDLE_MS - 1, true) == ChannelLock::Action::NONE);
+    CHECK(l.update(true, 11, 5 + LOCK_WIDEN_IDLE_MS, true) == ChannelLock::Action::RELEASE);
+    const uint32_t w = 5 + LOCK_WIDEN_IDLE_MS;
+    CHECK(l.update(true, 11, w + LOCK_WIDEN_FOR_MS, true) == ChannelLock::Action::NONE);
+    CHECK(l.update(true, 11, w + LOCK_WIDEN_FOR_IDLE_MS, true) == ChannelLock::Action::LOCK);
+    // a phone joined: back to 3 minutes
+    CHECK(l.update(true, 11, w + LOCK_WIDEN_FOR_IDLE_MS + LOCK_WIDEN_IDLE_MS, false) == ChannelLock::Action::NONE);
+  }
   CHECK(lock_wanted(true, 9));
   CHECK(!lock_wanted(true, 0));   // router channel unknown — no lock to a guess
   CHECK(!lock_wanted(false, 9));

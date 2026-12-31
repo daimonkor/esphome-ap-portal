@@ -2,6 +2,15 @@
 
 Versions stay 0.x until all three devices (motion sensor, HiveScale, Deye monitor) run on the library.
 
+## 0.3.2 — 2026-12-31
+
+### Fixed
+- A router that moved to another channel is found in seconds. After the router was lost, quiet mode locked the radio
+  to the old channel at once and searched all channels only every 3 minutes: an ESP32-C3 needed 3 min 14 s to follow its
+  router from channel 11 to 5, now 12 s (from 5 to 11). While nobody is on the access point, ESPHome's normal search
+  now runs for the first 45 s, and after that every 40 s of the lock are followed by 40 s on all channels. With a phone
+  on the access point nothing changes. Plain Arduino sketches are not affected: there the lock is only for clients.
+
 ## 0.3.1 — 2026-12-23
 
 ### Changed

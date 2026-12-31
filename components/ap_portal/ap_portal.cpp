@@ -747,7 +747,15 @@ void ApPortal::quiet_tick_(uint32_t now, bool router) {
   // and the access point blinks (2026-11-18: three restarts in the first 30 s after boot).
   const bool settled = this->ap_channel_ != 0 || now - this->boot_ms_ >= ap_portal_core::QUIET_BOOT_GRACE_MS ||
                        ap_portal_core::sta_error_kind(this->sta_reason_.load())[0] != 0;
-  if (!this->quiet_ours_ && !cp->is_active() && ap_portal_core::quiet_wanted({router, ap, settled})) {
+  // Lost after it had been connected (ap_channel_ is known): ESPHome's normal search first, on all channels
+  if (router || this->ap_channel_ == 0)
+    this->router_lost_ = 0;
+  else if (this->router_lost_ == 0)
+    this->router_lost_ = ap_portal_core::mark(now);
+  const bool nobody = this->client_count() == 0;
+  const bool searching = nobody && this->router_lost_ != 0 &&
+                         !ap_portal_core::elapsed(now, this->router_lost_, ap_portal_core::QUIET_LOST_GRACE_MS);
+  if (!this->quiet_ours_ && !cp->is_active() && ap_portal_core::quiet_wanted({router, ap, settled, searching})) {
     cp->start();
     this->quiet_ours_ = true;
     this->quiet_starts_++;
@@ -775,7 +783,7 @@ void ApPortal::quiet_tick_(uint32_t now, bool router) {
   // (no scans, no adapter restarts — the access point keeps running), the channel lock does not.
   // A portal ESPHome started itself (2026.11 always_on: "portal follows the station") counts too.
   const bool quiet = (this->quiet_ours_ || !router) && cp->is_active() && !this->switch_pending_;
-  switch (this->lock_.update(ap_portal_core::lock_wanted(quiet, ch), ch, now)) {
+  switch (this->lock_.update(ap_portal_core::lock_wanted(quiet, ch), ch, now, nobody)) {
     case ap_portal_core::ChannelLock::Action::LOCK:
       this->lock_apply_(this->lock_.channel());
       break;
