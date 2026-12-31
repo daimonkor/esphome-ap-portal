@@ -782,7 +782,9 @@ void ApPortal::quiet_tick_(uint32_t now, bool router) {
   // While switching the router network the new one may be on another channel: quiet mode stays
   // (no scans, no adapter restarts — the access point keeps running), the channel lock does not.
   // A portal ESPHome started itself (2026.11 always_on: "portal follows the station") counts too.
-  const bool quiet = (this->quiet_ours_ || !router) && cp->is_active() && !this->switch_pending_;
+  // That one comes 10 s after the router is lost, in the middle of the search: the lock waits for its end.
+  const bool quiet =
+      ap_portal_core::lock_allowed({this->quiet_ours_, router, cp->is_active(), this->switch_pending_, searching});
   switch (this->lock_.update(ap_portal_core::lock_wanted(quiet, ch), ch, now, nobody)) {
     case ap_portal_core::ChannelLock::Action::LOCK:
       this->lock_apply_(this->lock_.channel());

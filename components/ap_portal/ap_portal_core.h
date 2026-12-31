@@ -216,6 +216,17 @@ inline bool quiet_wanted(const QuietInput &in) { return in.ap_up && in.settled &
 // then quiet mode runs without the lock and ESPHome's blind attempts probe every channel.
 inline bool lock_wanted(bool quiet, uint8_t router_channel) { return quiet && router_channel != 0; }
 
+struct LockInput {
+  bool quiet_ours{false};
+  bool router_connected{false};
+  bool portal_active{false};  // ours, or one ESPHome started itself (always_on: 10 s after the router is lost)
+  bool switching{false};      // to another router network, which may be on another channel
+  bool searching{false};      // as in QuietInput: the search on all channels must not be cut short by the lock
+};
+inline bool lock_allowed(const LockInput &in) {
+  return (in.quiet_ours || !in.router_connected) && in.portal_active && !in.switching && !in.searching;
+}
+
 class ChannelLock {
  public:
   enum class Action : uint8_t { NONE, LOCK, RELEASE };
