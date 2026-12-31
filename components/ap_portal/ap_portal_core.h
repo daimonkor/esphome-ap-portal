@@ -197,6 +197,26 @@ constexpr uint32_t QUIET_BOOT_GRACE_MS = 30000;  // after boot ESPHome gets this
 // that moved to another channel in seconds; the lock to the old channel hid it for 3 minutes (2026-12-31, 11 -> 5).
 constexpr uint32_t QUIET_LOST_GRACE_MS = 45000;
 
+// ap_mode: always_on with fast_connect: ESPHome raises the access point 13 ms after the first connect attempt began,
+// and that attempt then stays without any answer until ESPHome's own 46 s timeout (2026-12-31, ESP32-C3, 4 boots of 4).
+// So after boot the access point waits until the router is connected, but never longer than this: enough for a refused
+// first attempt, a scan (3 s) and the join after it.
+constexpr uint32_t FIRST_CONNECT_HOLD_MS = 10000;
+
+struct FirstConnect {
+  bool fast_connect{false};  // ESPHome connects at once at boot, without a scan
+  bool has_network{false};   // there is a router network to connect to
+  bool wifi_off{false};
+  bool router_connected{false};
+  bool ap_up{false};  // ESPHome raised it by itself after all
+};
+
+// May the access point come up now? `since` is the boot, when the attempt began.
+inline bool first_connect_over(const FirstConnect &in, uint32_t now, uint32_t since) {
+  return !in.fast_connect || !in.has_network || in.wifi_off || in.router_connected || in.ap_up ||
+         elapsed(now, since, FIRST_CONNECT_HOLD_MS);
+}
+
 struct QuietInput {
   bool router_connected{false};
   bool ap_up{false};

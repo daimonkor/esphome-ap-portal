@@ -132,6 +132,25 @@ template<typename Tag, typename Tag::type M> struct ReleaseScanRobber {
   friend typename Tag::type release_scan_member(Tag) { return M; }
 };
 template struct ReleaseScanRobber<ReleaseScanTag, &wifi::WiFiComponent::release_scan_results_>;
+
+#if defined(USE_WIFI_AP_PERSISTENT) && !defined(USE_WIFI_AP_WISP)
+// ap_mode: always_on: ESPHome raises the access point in its first loop(), unless this private time of the last start
+// is set; then it waits ap_timeout (90 s by default) from it. 0 = raise it now. Same trick.
+#define AP_PORTAL_HOLD_AP
+struct ApChangedTag {
+  using type = uint32_t wifi::WiFiComponent::*;
+};
+ApChangedTag::type ap_changed_member(ApChangedTag);
+template<typename Tag, typename Tag::type M> struct ApChangedRobber {
+  friend typename Tag::type ap_changed_member(Tag) { return M; }
+};
+template struct ApChangedRobber<ApChangedTag, &wifi::WiFiComponent::ap_changed_>;
+#ifdef USE_WIFI_FAST_CONNECT
+constexpr bool FAST_CONNECT = true;
+#else
+constexpr bool FAST_CONNECT = false;
+#endif
+#endif
 }  // namespace
 
 static constexpr uint32_t PASSWORD_APPLY_DELAY_MS = 2000;  // the HTTP answer leaves first
@@ -175,6 +194,7 @@ void ApPortal::setup() {
   // router itself and ap_timeout is how long it waits to retry a failed start — leave it alone.
   ESP_LOGI(TAG, "Access point kept by ESPHome (wifi: ap: ap_mode)");
 #endif
+  this->ap_hold_start_(this->boot_ms_);
 
   // Before Wi-Fi starts (setup priority WIFI + 10): everyone who reads get_ap() — displays,
   // QR codes, the device page — sees the real SSID.
@@ -249,6 +269,7 @@ void ApPortal::loop() {
     this->web_started_ = true;
   }
   this->drain_events_();
+  this->ap_hold_tick_(now);
 
   if (this->password_pending_ && ap_portal_core::reached(now, this->password_apply_at_)) {
     this->password_pending_ = false;
@@ -492,6 +513,36 @@ void ApPortal::drain_events_() {
 bool ApPortal::ap_up_() const {
   wifi_mode_t m;
   return esp_wifi_get_mode(&m) == ESP_OK && (m == WIFI_MODE_APSTA || m == WIFI_MODE_AP);
+}
+
+// always_on + fast_connect: hold ESPHome's access point back until the first connect after boot is through, see
+// FIRST_CONNECT_HOLD_MS. Called from setup(), before Wi-Fi starts. Should our loop() never get to let it go, ESPHome
+// raises it by itself after ap_timeout.
+void ApPortal::ap_hold_start_(uint32_t now) {
+#ifdef AP_PORTAL_HOLD_AP
+  if (!FAST_CONNECT)
+    return;
+  this->ap_hold_since_ = ap_portal_core::mark(now);
+  wifi::global_wifi_component->*ap_changed_member(ApChangedTag{}) = this->ap_hold_since_;
+#endif
+}
+
+void ApPortal::ap_hold_tick_(uint32_t now) {
+#ifdef AP_PORTAL_HOLD_AP
+  if (this->ap_hold_since_ == 0)
+    return;
+  auto *w = wifi::global_wifi_component;
+  const bool router = w->is_connected();
+  const bool up = this->ap_up_();
+  if (!ap_portal_core::first_connect_over({FAST_CONNECT, w->has_sta(), w->is_disabled(), router, up}, now,
+                                          this->ap_hold_since_))
+    return;
+  this->ap_hold_since_ = 0;  // once per boot
+  if (up)
+    return;
+  w->*ap_changed_member(ApChangedTag{}) = 0;  // ESPHome raises it in its next loop()
+  ESP_LOGI(TAG, "First connect after boot: %s, access point may start", router ? "router connected" : "no router yet");
+#endif
 }
 
 // ESPHome switches the access point off when it connects to the router (disable_ap_) and when

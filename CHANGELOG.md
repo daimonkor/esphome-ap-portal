@@ -2,6 +2,13 @@
 
 Versions stay 0.x until all three devices (motion sensor, HiveScale, Deye monitor) run on the library.
 
+## Unreleased
+
+### Fixed
+- With `wifi: ap: ap_mode: always_on` and `fast_connect` an ESP32-C3 joined its router only 49 s after every boot:
+  ESPHome raises the access point 13 ms after the first connect attempt began, and that attempt then ran into its 46 s
+  timeout. The access point now waits until the router is connected, at most 10 s. Not yet measured on a board.
+
 ## 0.3.3 — 2026-12-31
 
 ### Fixed

@@ -157,6 +157,8 @@ class ApPortal : public Component, public AsyncWebHandler, public wifi::WiFiScan
 
   bool ap_up_() const;
   void keep_ap_(uint32_t now);
+  void ap_hold_start_(uint32_t now);
+  void ap_hold_tick_(uint32_t now);
   void stop_ap_();
   void configure_dhcp_();
   void dns_tick_();
@@ -211,6 +213,7 @@ class ApPortal : public Component, public AsyncWebHandler, public wifi::WiFiScan
   bool ap_was_up_{false};
   bool ap_stopped_by_esphome_{false};
   bool dhcp_done_{false};
+  uint32_t ap_hold_since_{0};  // always_on + fast_connect: the access point waits since then; 0 - it does not
   uint32_t ap_raises_{0};
 
   int dns_sock_{-1};

@@ -590,7 +590,32 @@ static void test_fallback_network() {
   CHECK(fallback_network(none, NetCred{"Open", ""}).ssid == "Open");
 }
 
+// always_on + fast_connect: the access point waits for the first connect after boot
+static void test_first_connect_hold() {
+  using ap_portal_core::first_connect_over;
+  using ap_portal_core::FirstConnect;
+  using ap_portal_core::FIRST_CONNECT_HOLD_MS;
+  // {fast_connect, has_network, wifi_off, router_connected, ap_up}
+  const FirstConnect trying{true, true, false, false, false};
+  CHECK(!first_connect_over(trying, 1000, 1000));
+  CHECK(!first_connect_over(trying, 1013, 1000));                             // here ESPHome used to raise it
+  CHECK(!first_connect_over(trying, 1000 + FIRST_CONNECT_HOLD_MS - 1, 1000)); // a slow join is left alone
+  CHECK(first_connect_over(trying, 1000 + FIRST_CONNECT_HOLD_MS, 1000));      // no router: it comes up anyway
+  CHECK(first_connect_over({true, true, false, true, false}, 1200, 1000));    // router connected: at once
+  // nothing to wait for
+  CHECK(first_connect_over({false, true, false, false, false}, 1000, 1000));  // no fast_connect: as before
+  CHECK(first_connect_over({true, false, false, false, false}, 1000, 1000));  // no router network set
+  CHECK(first_connect_over({true, true, true, false, false}, 1000, 1000));    // Wi-Fi off
+  CHECK(first_connect_over({true, true, false, false, true}, 6000, 1000));    // a short ap_timeout raised it already
+  // long enough for a refused attempt, a scan and a join, and over before quiet mode may start
+  CHECK(FIRST_CONNECT_HOLD_MS >= 8000 && FIRST_CONNECT_HOLD_MS < ap_portal_core::QUIET_BOOT_GRACE_MS);
+  // the clock wraps
+  CHECK(!first_connect_over(trying, 100, 0xFFFFFF00u));
+  CHECK(first_connect_over(trying, FIRST_CONNECT_HOLD_MS, 0xFFFFFF00u));
+}
+
 int main() {
+  test_first_connect_hold();
   test_reboot_timer_armed();
   test_dns_qname();
   test_api_busy();
