@@ -753,10 +753,8 @@ void ApPortal::quiet_tick_(uint32_t now, bool router) {
   else if (this->router_lost_ == 0)
     this->router_lost_ = ap_portal_core::mark(now);
   const bool nobody = this->client_count() == 0;
-  auto lost_within = [&](uint32_t ms) {
-    return nobody && this->router_lost_ != 0 && !ap_portal_core::elapsed(now, this->router_lost_, ms);
-  };
-  const bool searching = lost_within(ap_portal_core::QUIET_LOST_GRACE_MS);
+  const bool searching = nobody && this->router_lost_ != 0 &&
+                         !ap_portal_core::elapsed(now, this->router_lost_, ap_portal_core::QUIET_LOST_GRACE_MS);
   if (!this->quiet_ours_ && !cp->is_active() && ap_portal_core::quiet_wanted({router, ap, settled, searching})) {
     cp->start();
     this->quiet_ours_ = true;
@@ -784,11 +782,10 @@ void ApPortal::quiet_tick_(uint32_t now, bool router) {
   // While switching the router network the new one may be on another channel: quiet mode stays
   // (no scans, no adapter restarts — the access point keeps running), the channel lock does not.
   // A portal ESPHome started itself (2026.11 always_on: "portal follows the station") counts too.
-  // That one comes 10 s after the router is lost, in the middle of the search: the lock waits for its end.
+  // With nobody on the access point there is no lock: nobody to disturb, and the router is found sooner.
   const bool quiet =
-      ap_portal_core::lock_allowed({this->quiet_ours_, router, cp->is_active(), this->switch_pending_,
-                                    lost_within(ap_portal_core::LOCK_LOST_GRACE_MS)});
-  switch (this->lock_.update(ap_portal_core::lock_wanted(quiet, ch), ch, now, nobody)) {
+      ap_portal_core::lock_allowed({this->quiet_ours_, router, cp->is_active(), this->switch_pending_, !nobody});
+  switch (this->lock_.update(ap_portal_core::lock_wanted(quiet, ch), ch, now)) {
     case ap_portal_core::ChannelLock::Action::LOCK:
       this->lock_apply_(this->lock_.channel());
       break;

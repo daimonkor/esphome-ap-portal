@@ -188,18 +188,15 @@ inline size_t dns_answer(const uint8_t *q, size_t n, uint8_t *out, size_t cap, u
 // restarts. Its blind connect attempts still probe every channel, so on top the radio is locked
 // to the access point's channel, with a full search window now and then in case the router came
 // back on another channel (measured: 0.3 % loss). Stage 1 of the plan, 2026-11-18.
+// Only with a client there: with nobody to disturb the lock can only hide the router (2026-12-31: with always_on
+// not found within 8 minutes, although every 40 s of the lock were followed by 40 s without it).
 constexpr uint32_t LOCK_WIDEN_EVERY_MS = 180000;  // full search every 3 min ...
-constexpr uint32_t LOCK_WIDEN_IDLE_MS = 40000;    // ... every 40 s while nobody is on the access point: nobody to disturb
-constexpr uint32_t LOCK_WIDEN_FOR_MS = 20000;     // ... lasting 20 s; with nobody there twice as long, see below
-constexpr uint32_t LOCK_WIDEN_FOR_IDLE_MS = 40000;  // ESPHome tries every 30 s here: the window must hold a whole try
+constexpr uint32_t LOCK_WIDEN_FOR_MS = 20000;     // ... lasting 20 s
 
 constexpr uint32_t QUIET_BOOT_GRACE_MS = 30000;  // after boot ESPHome gets this long to find the router
 // The same after the router is lost, while nobody is on the access point: ESPHome's normal search finds a router
 // that moved to another channel in seconds; the lock to the old channel hid it for 3 minutes (2026-12-31, 11 -> 5).
 constexpr uint32_t QUIET_LOST_GRACE_MS = 45000;
-// With a portal of ESPHome's own (always_on, 10 s after the loss) it waits 30 s between tries: the second try
-// starts 40-50 s after the loss, and the lock must not cut it off.
-constexpr uint32_t LOCK_LOST_GRACE_MS = 75000;
 
 struct QuietInput {
   bool router_connected{false};
@@ -224,10 +221,10 @@ struct LockInput {
   bool router_connected{false};
   bool portal_active{false};  // ours, or one ESPHome started itself (always_on: 10 s after the router is lost)
   bool switching{false};      // to another router network, which may be on another channel
-  bool searching{false};      // lost less than LOCK_LOST_GRACE_MS ago and nobody is on the access point
+  bool client{false};         // somebody is on the access point
 };
 inline bool lock_allowed(const LockInput &in) {
-  return (in.quiet_ours || (!in.router_connected && !in.searching)) && in.portal_active && !in.switching;
+  return (in.quiet_ours || !in.router_connected) && in.portal_active && !in.switching && in.client;
 }
 
 class ChannelLock {
@@ -235,7 +232,7 @@ class ChannelLock {
   enum class Action : uint8_t { NONE, LOCK, RELEASE };
 
   // Call every loop. `quiet` = quiet mode is active; `channel` = the radio's current channel.
-  Action update(bool quiet, uint8_t channel, uint32_t now, bool idle = false) {
+  Action update(bool quiet, uint8_t channel, uint32_t now) {
     if (!quiet) {
       this->armed_ = false;
       if (this->locked_) {
@@ -253,13 +250,13 @@ class ChannelLock {
       this->locked_ = true;
       return Action::LOCK;
     }
-    if (this->locked_ && elapsed(now, this->since_, idle ? LOCK_WIDEN_IDLE_MS : LOCK_WIDEN_EVERY_MS)) {
+    if (this->locked_ && elapsed(now, this->since_, LOCK_WIDEN_EVERY_MS)) {
       this->locked_ = false;
       this->since_ = now;
       this->widens_++;
       return Action::RELEASE;
     }
-    if (!this->locked_ && elapsed(now, this->since_, idle ? LOCK_WIDEN_FOR_IDLE_MS : LOCK_WIDEN_FOR_MS)) {
+    if (!this->locked_ && elapsed(now, this->since_, LOCK_WIDEN_FOR_MS)) {
       this->locked_ = true;
       this->since_ = now;
       return Action::LOCK;

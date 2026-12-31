@@ -150,37 +150,13 @@ static void test_quiet() {
   CHECK(!quiet_wanted({false, false, true}));  // access point down
   CHECK(!quiet_wanted({false, true, false}));  // just booted, ESPHome still searching
   CHECK(!quiet_wanted({false, true, true, true}));  // just lost, nobody here: ESPHome searches all channels
-  {  // nobody on the access point: the full search comes sooner and lasts longer
-    ChannelLock l;
-    CHECK(l.update(true, 11, 5, true) == ChannelLock::Action::LOCK);
-    CHECK(l.update(true, 11, 5 + LOCK_WIDEN_IDLE_MS - 1, true) == ChannelLock::Action::NONE);
-    CHECK(l.update(true, 11, 5 + LOCK_WIDEN_IDLE_MS, true) == ChannelLock::Action::RELEASE);
-    const uint32_t w = 5 + LOCK_WIDEN_IDLE_MS;
-    CHECK(l.update(true, 11, w + LOCK_WIDEN_FOR_MS, true) == ChannelLock::Action::NONE);
-    CHECK(l.update(true, 11, w + LOCK_WIDEN_FOR_IDLE_MS, true) == ChannelLock::Action::LOCK);
-    // a phone joined: back to 3 minutes
-    CHECK(l.update(true, 11, w + LOCK_WIDEN_FOR_IDLE_MS + LOCK_WIDEN_IDLE_MS, false) == ChannelLock::Action::NONE);
-  }
-  {  // always_on: ESPHome opens its portal 10 s after the router is lost; the lock waits until the search is over
-    auto first_lock = [](uint32_t client_at) {
-      ChannelLock l;
-      for (uint32_t t = 0; t < 120000; t += 100) {
-        const bool nobody = t < client_at;
-        const bool searching = nobody && !elapsed(t, 0, LOCK_LOST_GRACE_MS);
-        const bool quiet = lock_allowed({false, false, t >= 10000, false, searching});
-        if (l.update(quiet, 11, t, nobody) == ChannelLock::Action::LOCK)
-          return t;
-      }
-      return uint32_t{0};
-    };
-    CHECK(first_lock(UINT32_MAX) == LOCK_LOST_GRACE_MS);
-    CHECK(first_lock(20000) == 20000);  // a phone joined: its channel is held at once
-    CHECK(first_lock(0) == 10000);
-  }
-  CHECK(lock_allowed({true, true, true, false, false}));    // our quiet mode ends a little after the router is back
-  CHECK(lock_allowed({true, false, true, false, true}));    // our own quiet mode locks after 45 s, as before
-  CHECK(!lock_allowed({false, true, true, false, false}));  // router connected
-  CHECK(!lock_allowed({false, false, true, true, false}));  // switching to another network
+  CHECK(lock_allowed({false, false, true, false, true}));    // always_on: ESPHome's own portal, a phone there
+  CHECK(!lock_allowed({false, false, true, false, false}));  // nobody there: the router may be on any channel
+  CHECK(!lock_allowed({true, false, true, false, false}));   // the same with our own quiet mode
+  CHECK(lock_allowed({true, true, true, false, true}));      // our quiet mode ends a little after the router is back
+  CHECK(!lock_allowed({false, true, true, false, true}));    // router connected
+  CHECK(!lock_allowed({false, false, true, true, true}));    // switching to another network
+  CHECK(!lock_allowed({false, false, false, false, true}));  // no portal
   CHECK(lock_wanted(true, 9));
   CHECK(!lock_wanted(true, 0));   // router channel unknown — no lock to a guess
   CHECK(!lock_wanted(false, 9));

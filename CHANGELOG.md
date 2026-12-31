@@ -5,9 +5,9 @@ Versions stay 0.x until all three devices (motion sensor, HiveScale, Deye monito
 ## Unreleased
 
 ### Fixed
-- The fast search of 0.3.2 also works with `wifi: ap: ap_mode: always_on`. ESPHome opens its own portal there 10 s
-  after the router is lost, and the radio was locked to the old channel at that moment, in the middle of the search.
-  The lock now waits for 75 s, enough for ESPHome's second try, unless someone is on the access point.
+- With `wifi: ap: ap_mode: always_on` a router that moved to another channel stayed lost for minutes: ESPHome opens its
+  own portal there 10 s after the loss, and the radio was locked to the old channel. The channel is now held only while
+  someone is on the access point; with nobody there every try of ESPHome covers all channels.
 
 ## 0.3.2 — 2026-12-31
 
