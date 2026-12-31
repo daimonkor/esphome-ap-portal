@@ -227,6 +227,12 @@ inline bool lock_allowed(const LockInput &in) {
   return (in.quiet_ours || !in.router_connected) && in.portal_active && !in.switching && in.client;
 }
 
+// Must ESPHome's next try be a real scan? A scan takes 3 s in which clients get nothing: with someone on the access
+// point only in the window without the lock.
+inline bool scan_wanted(bool router_connected, bool client, bool window) {
+  return !router_connected && (!client || window);
+}
+
 class ChannelLock {
  public:
   enum class Action : uint8_t { NONE, LOCK, RELEASE };

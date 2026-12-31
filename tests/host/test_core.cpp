@@ -157,6 +157,10 @@ static void test_quiet() {
   CHECK(!lock_allowed({false, true, true, false, true}));    // router connected
   CHECK(!lock_allowed({false, false, true, true, true}));    // switching to another network
   CHECK(!lock_allowed({false, false, false, false, true}));  // no portal
+  CHECK(scan_wanted(false, false, false));  // no router, nobody there: every try is a scan
+  CHECK(!scan_wanted(false, true, false));  // a phone there: not while its channel is held
+  CHECK(scan_wanted(false, true, true));    // ... but in the search window
+  CHECK(!scan_wanted(true, false, true));
   CHECK(lock_wanted(true, 9));
   CHECK(!lock_wanted(true, 0));   // router channel unknown — no lock to a guess
   CHECK(!lock_wanted(false, 9));

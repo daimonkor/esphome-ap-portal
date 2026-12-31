@@ -107,6 +107,19 @@ template<typename Tag, typename Tag::type M> struct HasApRobber {
 };
 template struct HasApRobber<HasApTag, &wifi::WiFiComponent::has_ap_>;
 
+// While a portal is active ESPHome scans once and then only tries the network blindly. With the access point up
+// those tries do not find a router on another channel, although they last as long as a search of all channels
+// ("not found" for as long as the router was on 8 or 11, found at once on the old channel 5; 2026-12-31, ESP32-C3,
+// IDF 6.1.1). A real scan finds it. Clearing this private flag makes the next try a scan. Same trick.
+struct ScanDoneTag {
+  using type = bool wifi::WiFiComponent::*;
+};
+ScanDoneTag::type scan_done_member(ScanDoneTag);
+template<typename Tag, typename Tag::type M> struct ScanDoneRobber {
+  friend typename Tag::type scan_done_member(Tag) { return M; }
+};
+template struct ScanDoneRobber<ScanDoneTag, &wifi::WiFiComponent::has_completed_scan_after_captive_portal_start_>;
+
 // Router switch: ESPHome connects from its last scan results when it has any (SCAN_CONNECTING with
 // a non-empty list does not scan again) and takes the first one — the old network, sorted first as
 // "matching" before the switch. The first attempt then goes to the old access point with the new
@@ -795,6 +808,8 @@ void ApPortal::quiet_tick_(uint32_t now, bool router) {
     default:
       break;
   }
+  if (ap_portal_core::scan_wanted(router, !nobody, quiet && ch != 0 && !this->lock_.locked()))
+    wifi::global_wifi_component->*scan_done_member(ScanDoneTag{}) = false;
 }
 
 // ESPHome's blind connect attempts probe every channel; limiting the radio to the access point's
